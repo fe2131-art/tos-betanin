@@ -1,0 +1,197 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Betanin v0.6.3 by sentriz is a
+    # beets-based music import
+    # assistant, packaged unmodified
+    # from the upstream author's Docker
+    # Hub image sentriz/betanin:v0.6.3,
+    # version-pinned for amd64 and arm64
+    # (verified from the Docker Hub
+    # API), not latest. Licence: GPL-3.0
+    # (upstream LICENSE bundled verbatim
+    # as upstream-LICENSE.txt); Betanin
+    # is developed by sentriz and its
+    # contributors, beets by its own
+    # authors.
+    #
+    # WHAT IT DOES AND DOES NOT DO:
+    # Betanin does NOT download
+    # anything. It has no torrent
+    # client, no tracker or peer
+    # connections and never searches
+    # for, fetches or shares files. When
+    # your own download client finishes
+    # a music download it can notify
+    # Betanin (POST /api/torrents with
+    # an API key), or you add a folder
+    # manually in the web interface;
+    # Betanin then runs the beets
+    # importer on files already on this
+    # NAS, tags them and copies them
+    # into the music library folder
+    # below, asking in its web console
+    # when a match needs your choice.
+    # Imports copy; the source files are
+    # never moved or deleted by the
+    # seeded beets configuration.
+    #
+    # FIRST START / CREDENTIALS:
+    # upstream Betanin exits on first
+    # start until a frontend
+    # username/password and an API key
+    # exist in its config file, so the
+    # entrypoint wrapper below seeds
+    # that file once, only if it is
+    # missing: username betanin with a
+    # random 32-hex-character password
+    # and a random API key, stored only
+    # in config/config.toml inside this
+    # app's data folder (mode 600). No
+    # credential is packaged and there
+    # is no default password. Read the
+    # password and API key from
+    # DockerAppData/betanin-
+    # fe2131art/config/config.toml, log
+    # in at http://<NAS>:18685/, and
+    # change the password in that file
+    # and restart if you wish. The
+    # wrapper also seeds
+    # beets/config.yaml once (library
+    # /music, copy imports, autotag on);
+    # edit it in the web interface or
+    # the file afterwards.
+    #
+    # WARNING - PLAIN HTTP: the web
+    # interface and API require the
+    # generated password or API key
+    # (verified live: wrong password and
+    # wrong API key are rejected), but
+    # the connection itself is plain
+    # HTTP, so use it only on a trusted
+    # LAN and never publish it to the
+    # internet: no port forwarding, no
+    # public reverse proxy, no tunnel.
+    #
+    # Third-party API disclosure: when
+    # beets autotagging runs it sends
+    # album and artist metadata from
+    # your files to MusicBrainz
+    # (musicbrainz.org) over HTTPS to
+    # find matches, and that service
+    # sees this NAS's public IP address
+    # (verified live). Optional beets
+    # plugins and notification services
+    # you configure yourself (for
+    # example Discogs, Last.fm, or
+    # Apprise targets such as email,
+    # Discord or Telegram) contact those
+    # services with the data you set up.
+    # Nothing is sent to the Betanin
+    # developers and there is no
+    # telemetry or update check.
+    image: sentriz/betanin:v0.6.3
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # All persistent state lives in
+    # subfolders of this app's single
+    # TOS data folder: data/ (Betanin
+    # SQLite database and secret key),
+    # config/ (config.toml with the
+    # generated password and API key),
+    # beets/ (beets configuration and
+    # library database), music/ (the
+    # organised library beets copies
+    # into) and downloads/ (put finished
+    # downloads here, or point your
+    # download client at this folder;
+    # Betanin only reads from it).
+    # Deleting the app data folder
+    # deletes everything.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/b/.local/share/betanin
+      - /Volume1/DockerAppData/__APP_ID__/config:/b/.config/betanin
+      - /Volume1/DockerAppData/__APP_ID__/beets:/b/.config/beets
+      - /Volume1/DockerAppData/__APP_ID__/music:/music
+      - /Volume1/DockerAppData/__APP_ID__/downloads:/downloads
+    # Web interface and API:
+    # http://<NAS>:18685/ (port 9393
+    # inside the container). Log in as
+    # betanin with the generated
+    # password from config/config.toml
+    # in the app data folder. Plain HTTP
+    # on your LAN only (see the warning
+    # above). No other port is
+    # published.
+    ports:
+      - "18685:9393"
+    # UID/GID are the upstream image's
+    # own variables: its entrypoint
+    # creates this user and runs the
+    # Betanin server as it. They are set
+    # explicitly to the upstream
+    # defaults.
+    environment:
+      - UID=1000
+      - GID=1000
+    # user: "0:0" is DELIBERATE and
+    # disclosed in all 26 languages and
+    # the submission Remarks: the
+    # upstream entrypoint must start as
+    # root to create the app user
+    # (adduser), chown the app data
+    # folder and sudo to it; the Betanin
+    # server itself then runs as the
+    # unprivileged user 1000:1000, not
+    # root. Running the container
+    # directly as 1000 would break that
+    # entrypoint.
+    user: "0:0"
+    # First-start seeding only (see the
+    # header): if config.toml is
+    # missing, generate a random
+    # password and API key into it (mode
+    # 600); if no beets config exists,
+    # seed one pointing at /music with
+    # copy imports. Existing files are
+    # never overwritten. Then exec the
+    # image's own entrypoint, which
+    # fixes ownership of /b and drops to
+    # UID/GID.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /b/.config/betanin /b/.config/beets /b/.local/share/betanin /music /downloads
+        if [ ! -s /b/.config/betanin/config.toml ]; then
+          pw=$$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          key=$$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          printf '%s\n' '[frontend]' 'username = "betanin"' "password = \"$$pw\"" '' '[notifications.services]' '' '[notifications.strings]' 'title = "[betanin] import update"' 'body = "An import changed status. Open the betanin console to view it."' '' '[clients]' "api_key = \"$$key\"" '' '[server]' 'num_parallel_jobs = 1' > /b/.config/betanin/config.toml
+          chmod 600 /b/.config/betanin/config.toml
+        fi
+        if [ ! -s /b/.config/beets/config.yaml ] && [ ! -s /b/.config/beets/config.yml ]; then
+          printf '%s\n' 'directory: /music' 'library: /b/.config/beets/library.db' 'import:' '    copy: yes' '    move: no' '    write: yes' '    autotag: yes' > /b/.config/beets/config.yaml
+        fi
+        exec /src/docker-entry
+    # The image ships no healthcheck of
+    # its own, so the compose adds one:
+    # / serves the web interface and
+    # answers HTTP 200 once the server
+    # is up (verified live; a wrong port
+    # fails). The Alpine image ships
+    # busybox wget at /usr/bin/wget
+    # (verified live). Proxy variables
+    # are unset first so the probe
+    # always goes directly to loopback.
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null http://127.0.0.1:9393/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18685
+    protocol: http
