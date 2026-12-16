@@ -126,28 +126,22 @@ services:
     # published.
     ports:
       - "18685:9393"
-    # UID/GID are the upstream image's
-    # own variables: its entrypoint
-    # creates this user and runs the
-    # Betanin server as it. They are set
-    # explicitly to the upstream
-    # defaults.
-    environment:
-      - UID=1000
-      - GID=1000
-    # user: "0:0" is DELIBERATE and
-    # disclosed in all 26 languages and
-    # the submission Remarks: the
-    # upstream entrypoint must start as
-    # root to create the app user
-    # (adduser), chown the app data
-    # folder and sudo to it; the Betanin
-    # server itself then runs as the
-    # unprivileged user 1000:1000, not
-    # root. Running the container
-    # directly as 1000 would break that
-    # entrypoint.
-    user: "0:0"
+    # Non-root (uid 1000) by design
+    # (V1 rectification, v0.6.3-1):
+    # the upstream entrypoint only
+    # creates the app user (adduser),
+    # chowns the app data folder and
+    # sudo-drops to it when started as
+    # root; when already running as
+    # uid 1000 that whole branch is
+    # unnecessary, so the wrapper below
+    # execs the betanin server binary
+    # directly. The TOS installer
+    # chowns the data folders to this
+    # UID. No privileged mode, host
+    # networking, extra capabilities
+    # or docker socket.
+    user: "1000:1000"
     # First-start seeding only (see the
     # header): if config.toml is
     # missing, generate a random
@@ -156,9 +150,12 @@ services:
     # seed one pointing at /music with
     # copy imports. Existing files are
     # never overwritten. Then exec the
-    # image's own entrypoint, which
-    # fixes ownership of /b and drops to
-    # UID/GID.
+    # betanin server binary directly
+    # (the upstream entrypoint is
+    # bypassed: it only creates the
+    # app user and drops privileges,
+    # which is unnecessary when
+    # already running as uid 1000).
     entrypoint:
       - /bin/sh
       - -c
@@ -173,7 +170,7 @@ services:
         if [ ! -s /b/.config/beets/config.yaml ] && [ ! -s /b/.config/beets/config.yml ]; then
           printf '%s\n' 'directory: /music' 'library: /b/.config/beets/library.db' 'import:' '    copy: yes' '    move: no' '    write: yes' '    autotag: yes' > /b/.config/beets/config.yaml
         fi
-        exec /src/docker-entry
+        exec betanin
     # The image ships no healthcheck of
     # its own, so the compose adds one:
     # / serves the web interface and
